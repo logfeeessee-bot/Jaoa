@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>App Builder</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1013;color:#e8eaed;font-family:system-ui,sans-serif;min-height:100vh}
+.top{display:flex;justify-content:space-between;padding:14px}
+.ib{background:#1e2126;border:0;color:#e8eaed;border-radius:12px;width:44px;height:44px;font-size:20px}
+.hero{text-align:center;margin:50px 16px 24px}.hero h1{font-weight:400;font-size:30px;margin:0}
+.box{margin:0 14px;background:#1a1d22;border:1px solid #3b6f8f;border-radius:22px;padding:12px;box-shadow:0 0 18px #3b6f8f55}
+textarea{width:100%;min-height:110px;background:transparent;border:0;outline:0;color:#e8eaed;font-size:17px;resize:none}
+.row{display:flex;align-items:center;gap:8px}.row select{flex:1;min-width:0;background:#14171b;color:#e8eaed;border:1px solid #333;border-radius:12px;padding:10px;font-size:15px}
+.rb{width:46px;height:46px;border-radius:50%;border:0;background:#2a2e35;color:#e8eaed;font-size:20px;flex:none}
+.rb.send{background:#55d6c8;color:#000;font-weight:bold}.rb.rec{background:#c0392b}
+#thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+#thumbs div{position:relative}#thumbs img{width:56px;height:56px;object-fit:cover;border-radius:10px}
+#thumbs b{position:absolute;top:-6px;right:-6px;background:#c0392b;border-radius:50%;width:20px;height:20px;text-align:center;font-size:13px}
+.card{margin:14px;background:#161a1f;border:1px solid #262b32;border-radius:16px;padding:14px}
+#log{background:#000;color:#5dff8f;font:13px monospace;white-space:pre-wrap;word-break:break-all;height:230px;overflow:auto;border-radius:10px;padding:10px;margin:0}
+h3{margin:0 0 8px;color:#55d6c8}input.t{width:100%;background:#0e1013;border:1px solid #333;color:#e8eaed;border-radius:10px;padding:11px;margin:4px 0 10px;font-size:15px}
+.btn{background:#55d6c8;color:#000;border:0;border-radius:12px;padding:11px 16px;font-weight:bold;font-size:15px;text-decoration:none;display:inline-block}
+.app{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #262b32}
+.small{color:#8a9099;font-size:13px}.hide{display:none}
+</style></head><body>
+<div class="top"><button class="ib" onclick="tg('apps')">☰</button><button class="ib" onclick="tg('set')">⚙</button></div>
+<div class="hero"><h1>Build your ideas</h1><div class="small" style="margin-top:8px">Describe a new app, or pick an existing app to change it</div></div>
+<div class="box">
+<div id="thumbs"></div>
+<textarea id="prompt" placeholder="What do you want to build or change today?"></textarea>
+<div class="row">
+<button class="rb" onclick="$('file').click()">+</button>
+<select id="target"></select>
+<button class="rb" id="mic" onclick="mic()">🎤</button>
+<button class="rb send" id="send" onclick="run()">↑</button>
+</div></div>
+<input type="file" id="file" accept="image/*" multiple class="hide">
+<div class="card"><pre id="log">Ready.</pre><div id="result" style="margin-top:10px"></div></div>
+<div class="card hide" id="apps"><h3>My apps</h3><div id="applist"></div>
+<div class="small" style="margin-top:10px">Add an existing app (owner/repo):</div>
+<input class="t" id="newrepo" placeholder="logfeeessee-bot/nova-ai">
+<input class="t" id="newname" placeholder="Name, e.g. Friend AI">
+<button class="btn" onclick="addApp()">Add app</button></div>
+<div class="card hide" id="set"><h3>Settings</h3><div class="small">Saved only in this phone's browser.</div>
+<div id="keys"></div><button class="btn" onclick="saveKeys()">Save</button></div>
+<script>
+const $=id=>document.getElementById(id);
+const tg=id=>$(id).classList.toggle('hide');
+const L=k=>localStorage.getItem(k)||'';
+const P=[
+{id:'freemodel',n:'FreeModel key (freemodel.in)',u:'https://freemodel.in/v1',m:'claude-haiku-5.5'},
+{id:'groq',n:'Groq key',u:'https://api.groq.com/openai/v1',m:'llama-3.3-70b-versatile'},
+{id:'cerebras',n:'Cerebras key',u:'https://api.cerebras.ai/v1',m:'llama-3.3-70b'},
+{id:'openrouter',n:'OpenRouter key',u:'https://openrouter.ai/api/v1',m:'meta-llama/llama-3.3-70b-instruct:free'},
+{id:'mistral',n:'Mistral key',u:'https://api.mistral.ai/v1',m:'mistral-small-latest'},
+{id:'gemini',n:'Gemini key',u:'https://generativelanguage.googleapis.com/v1beta/openai',m:'gemini-2.0-flash'}];
+let imgs=[],busy=false;
+function log(s){const l=$('log');l.textContent+='\n'+s;l.scrollTop=l.scrollHeight}
+function renderKeys(){$('keys').innerHTML='<div class="small">GitHub token (classic: repo + workflow)</div><input class="t" type="password" id="k_gh" value="'+L('gh')+'">'+P.map(p=>'<div class="small">'+p.n+'</div><input class="t" type="password" id="k_'+p.id+'" value="'+L('k_'+p.id)+'">').join('')}
+function saveKeys(){localStorage.setItem('gh',$('k_gh').value.trim());P.forEach(p=>localStorage.setItem('k_'+p.id,$('k_'+p.id).value.trim()));alert('Saved')}
+function apps(){let a=[];try{a=JSON.parse(L('apps')||'[]')}catch(e){}
+if(!a.length){a=[{repo:'logfeeessee-bot/nova-ai',name:'Friend AI'},{repo:'logfeeessee-bot/Jarvis-',name:'Jarvis'}];localStorage.setItem('apps',JSON.stringify(a))}return a}
+function saveApps(a){localStorage.setItem('apps',JSON.stringify(a));renderApps()}
+function renderApps(){const a=apps();
+$('target').innerHTML='<option value="">New app</option>'+a.map(x=>'<option value="'+x.repo+'">Change: '+x.name+'</option>').join('');
+$('applist').innerHTML=a.map((x,i)=>'<div class="app"><div>'+x.name+'<div class="small">'+x.repo+'</div></div><div><a class="btn" target="_blank" href="https://github.com/'+x.repo+'/releases/tag/latest">APK</a> <button class="ib" onclick="delApp('+i+')">✕</button></div></div>').join('')}
+function delApp(i){const a=apps();a.splice(i,1);saveApps(a)}
+function addApp(){const r=$('newrepo').value.trim(),n=$('newname').value.trim()||r;if(!/^[^/\s]+\/[^/\s]+$/.test(r))return alert('Use owner/repo');const a=apps();a.push({repo:r,name:n});saveApps(a);$('newrepo').value='';$('newname').value=''}
+$('file').onchange=e=>{[...e.target.files].forEach(f=>{const r=new FileReader();r.onload=()=>{imgs.push(r.result);thumbs()};r.readAsDataURL(f)});e.target.value=''};
+function thumbs(){$('thumbs').innerHTML=imgs.map((s,i)=>'<div><img src="'+s+'"><b onclick="imgs.splice('+i+',1);thumbs()">×</b></div>').join('')}
+let rec=null;function mic(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return alert('Mic not supported in this browser');
+if(rec){rec.stop();return}rec=new R();rec.lang='hi-IN';rec.interimResults=false;
+rec.onresult=e=>{$('prompt').value+=(($('prompt').value?' ':'')+e.results[0][0].transcript)};
+rec.onend=()=>{rec=null;$('mic').classList.remove('rec')};$('mic').classList.add('rec');rec.start()}
+async function ai(sys,user,useImgs){let err='';
+for(const p of P){const k=L('k_'+p.id);if(!k)continue;
+try{const c=(useImgs&&imgs.length)?[{type:'text',text:user},...imgs.map(u=>({type:'image_url',image_url:{url:u}}))]:user;
+log('AI: '+p.id+' / '+p.m);
+const r=await fetch(p.u+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+k},body:JSON.stringify({model:p.m,temperature:0.2,max_tokens:8000,messages:[{role:'system',content:sys},{role:'user',content:c}]})});
+if(!r.ok){err=p.id+' '+r.status;log('  failed: '+err);continue}
+const j=await r.json();const t=j.choices&&j.choices[0]&&j.choices[0].message.content;if(t&&t.trim())return t;err=p.id+' empty'}catch(e){err=p.id+' '+e.message;log('  failed: '+err)}}
+throw new Error('All AI providers failed ('+err+')')}
+const strip=t=>{const m=t.match(/```[a-zA-Z]*\n([\s\S]*?)```/);return(m?m[1]:t).trim()+'\n'};
+const json=t=>JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
+async function gh(path,opt={}){const r=await fetch('https://api.github.com'+path,{...opt,headers:{Authorization:'Bearer '+L('gh'),Accept:'application/vnd.github+json','Content-Type':'application/json',...(opt.headers||{})}});
+if(!r.ok&&!opt.soft)throw new Error('GitHub '+r.status+' '+path+' '+(await r.text()).slice(0,150));return r}
+const b64=s=>btoa(unescape(encodeURIComponent(s)));
+async function put(repo,path,content,msg){let sha;const g=await gh('/repos/'+repo+'/contents/'+path,{soft:true});if(g.ok)sha=(await g.json()).sha;
+await gh('/repos/'+repo+'/contents/'+path,{method:'PUT',body:JSON.stringify({message:msg,content:b64(content),sha})})}
+async function gen(sys,prompt,useImgs){for(let i=1;i<=3;i++){try{const t=strip(await ai(sys,prompt,useImgs));if(t.length>20)return t}catch(e){if(i==3)throw e}log('  retry '+i)}throw new Error('Empty file after 3 tries')}
+const T={
+settings:'pluginManagement{repositories{google();mavenCentral();gradlePluginPortal()}}\ndependencyResolutionManagement{repositories{google();mavenCentral()}}\nrootProject.name="App"\ninclude(":app")\n',
+root:'plugins{\n id("com.android.application") version "8.5.2" apply false\n id("org.jetbrains.kotlin.android") version "2.0.20" apply false\n id("org.jetbrains.kotlin.plugin.compose") version "2.0.20" apply false\n}\n',
+props:'org.gradle.jvmargs=-Xmx2g\nandroid.useAndroidX=true\nkotlin.code.style=official\n',
+app:pkg=>'plugins{\n id("com.android.application")\n id("org.jetbrains.kotlin.android")\n id("org.jetbrains.kotlin.plugin.compose")\n}\nandroid{\n namespace="'+pkg+'"\n compileSdk=34\n defaultConfig{applicationId="'+pkg+'";minSdk=26;targetSdk=34;versionCode=1;versionName="1.0"}\n compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}\n kotlinOptions{jvmTarget="17"}\n buildFeatures{compose=true}\n}\ndependencies{\n implementation(platform("androidx.compose:compose-bom:2024.09.00"))\n implementation("androidx.compose.material3:material3")\n implementation("androidx.compose.ui:ui")\n implementation("androidx.compose.foundation:foundation")\n implementation("androidx.compose.material:material-icons-extended")\n implementation("androidx.activity:activity-compose:1.9.2")\n implementation("androidx.core:core-ktx:1.13.1")\n}\n',
+manifest:t=>'<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n <uses-permission android:name="android.permission.INTERNET"/>\n <application android:label="'+t+'" android:theme="@style/Theme.App">\n  <activity android:name=".MainActivity" android:exported="true">\n   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>\n  </activity>\n </application>\n</manifest>\n',
+theme:'<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar"/></resources>\n',
+wf:'name: Build\non:\n push:\n  branches: [main]\n workflow_dispatch:\npermissions:\n contents: write\nconcurrency:\n group: build\n cancel-in-progress: true\njobs:\n build:\n  runs-on: ubuntu-latest\n  steps:\n   - uses: actions/checkout@v4\n   - uses: actions/setup-java@v4\n     with: {distribution: temurin, java-version: 17}\n   - uses: gradle/actions/setup-gradle@v4\n     with: {gradle-version: "8.9"}\n   - run: gradle assembleDebug --no-daemon\n   - uses: softprops/action-gh-release@v2\n     with:\n      tag_name: latest\n      name: Latest build\n      files: app/build/outputs/apk/debug/app-debug.apk\n'};
+async function run(){if(busy)return;const want=$('prompt').value.trim();if(!want)return;
+if(!L('gh'))return alert('Add your GitHub token in Settings first');
+busy=true;$('send').disabled=true;$('result').innerHTML='';$('log').textContent='Starting...';
+try{const repo=$('target').value;const t0=Date.now();
+const target=repo?await editApp(repo,want):await newApp(want);
+log('Pushed. Waiting for GitHub to build the APK...');await watch(target,t0)}
+catch(e){log('ERROR: '+e.message)}
+busy=false;$('send').disabled=false}
+async function newApp(want){
+const plan=json(await ai('You are an Android architect. Reply with JSON only.','Plan a small Kotlin + Jetpack Compose (Material3) Android app for: '+want+'\nReturn {"name":"short-lowercase-repo-name","title":"App Title","files":["MainActivity.kt","OtherFile.kt"]}. Max 6 Kotlin files, MainActivity.kt required. No extra libraries.',true));
+const name=(plan.name||'myapp').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,30)||'myapp';
+const pkg='com.example.'+(name.replace(/-/g,'')||'myapp').replace(/^(\d)/,'a$1');
+const me=await (await gh('/user')).json();const repo=me.login+'/'+name;
+log('Plan: '+name+' ('+plan.files.length+' Kotlin files)');
+let r=await gh('/user/repos',{method:'POST',soft:true,body:JSON.stringify({name,auto_init:true,private:false})});
+if(!r.ok)log('Repo may already exist, continuing');
+await new Promise(s=>setTimeout(s,2500));
+const base=[['settings.gradle.kts',T.settings],['build.gradle.kts',T.root],['gradle.properties',T.props],['app/build.gradle.kts',T.app(pkg)],
+['app/src/main/AndroidManifest.xml',T.manifest(plan.title||name)],['app/src/main/res/values/themes.xml',T.theme],['.github/workflows/build.yml',T.wf]];
+for(const[p,c]of base){log('File: '+p);await put(repo,p,c,'App Builder: '+p)}
+const dir='app/src/main/java/'+pkg.replace(/\./g,'/')+'/';const done=[];
+const sys='You write Kotlin for Android with Jetpack Compose Material3. package '+pkg+'. Output ONLY the complete file content, no explanation. Use only Android, Kotlin, Compose Material3 and material-icons-extended. It must compile.';
+for(let i=0;i<plan.files.length;i++){const f=plan.files[i].split('/').pop();log('File '+(i+1)+' / '+plan.files.length+': '+dir+f);
+const code=await gen(sys,'App idea: '+want+'\nAll files: '+plan.files.join(', ')+'\nAlready written: '+(done.map(d=>d.f+':\n'+d.c.slice(0,1200)).join('\n---\n')||'none')+'\nNow write the full file '+f+'.',i==0);
+done.push({f,c:code});await put(repo,dir+f,code,'App Builder: '+f)}
+const a=apps();if(!a.find(x=>x.repo==repo)){a.push({repo,name:plan.title||name});saveApps(a)}
+return repo}
+async function editApp(repo,want){log('Reading '+repo+'...');
+const info=await (await gh('/repos/'+repo)).json();const br=info.default_branch;
+const tree=(await (await gh('/repos/'+repo+'/git/trees/'+br+'?recursive=1')).json()).tree.filter(x=>x.type=='blob'&&/\.(kt|xml|kts|gradle|yml|java|json)$/.test(x.path)&&!x.path.includes('/build/'));
+const paths=tree.map(x=>x.path);
+const plan=json(await ai('You modify an existing Android project. Reply with JSON only.','Project files:\n'+paths.join('\n')+'\n\nChange requested: '+want+'\nReturn {"files":["path/to/file"]} with the files to change or create (max 6). Use existing paths exactly for edits.',true));
+log('Will change: '+plan.files.join(', '));
+for(let i=0;i<plan.files.length;i++){const p=plan.files[i];log('File '+(i+1)+' / '+plan.files.length+': '+p);
+let cur='';if(paths.includes(p)){const g=await gh('/repos/'+repo+'/contents/'+p+'?ref='+br,{headers:{Accept:'application/vnd.github.raw+json'}});cur=await g.text()}
+const code=await gen('You edit Android Kotlin projects. Output ONLY the complete updated file content, nothing else. Keep everything that already works. It must compile.','Change requested: '+want+'\nFile: '+p+'\n'+(cur?'Current content:\n'+cur:'This is a NEW file.')+'\nWrite the full file.',i==0);
+await put(repo,p,code,'App Builder: '+want.slice(0,50))}
+return repo}
+async function watch(repo,t0){await new Promise(s=>setTimeout(s,10000));
+for(let i=0;i<90;i++){const j=await (await gh('/repos/'+repo+'/actions/runs?per_page=1')).json();const r=j.workflow_runs&&j.workflow_runs[0];
+if(r&&new Date(r.created_at).getTime()>t0-20000){log('Build: '+r.status+(r.conclusion?' / '+r.conclusion:''));
+if(r.status=='completed'){if(r.conclusion=='success'){const rel=await (await gh('/repos/'+repo+'/releases/tags/latest')).json();const u=rel.assets&&rel.assets[0]&&rel.assets[0].browser_download_url;
+$('result').innerHTML=u?'<a class="btn" href="'+u+'">Install APK</a>':'<a class="btn" href="https://github.com/'+repo+'/releases/tag/latest">Open release</a>';log('Done!')}
+else{$('result').innerHTML='<a class="btn" target="_blank" href="'+r.html_url+'">See build error</a>';log('Build failed. Open the error link.')}return}}
+await new Promise(s=>setTimeout(s,10000))}
+log('Still building. Check GitHub Actions.')}
+renderKeys();renderApps();
+</script></body></html>
