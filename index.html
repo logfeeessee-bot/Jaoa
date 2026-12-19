@@ -20,8 +20,14 @@ textarea{width:100%;min-height:110px;background:transparent;border:0;outline:0;c
 h3{margin:0 0 8px;color:#55d6c8}input.t{width:100%;background:#0e1013;border:1px solid #333;color:#e8eaed;border-radius:10px;padding:11px;margin:4px 0 10px;font-size:15px}
 .btn{background:#55d6c8;color:#000;border:0;border-radius:12px;padding:11px 16px;font-weight:bold;font-size:15px;text-decoration:none;display:inline-block}
 .app{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #262b32}
-.small{color:#8a9099;font-size:13px}.hide{display:none}
+.small{color:#8a9099;font-size:13px}.hide{display:none!important}
+#lock{position:fixed;inset:0;background:#0e1013;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+#lt{font-size:20px}#pad{position:relative;width:280px;height:280px;touch-action:none;user-select:none}
+.dot{position:absolute;width:56px;height:56px;border-radius:50%;border:2px solid #3b6f8f}
+.dot.on{background:#55d6c8;border-color:#55d6c8}
+#ln{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 </style></head><body>
+<div id="lock" class="hide"><div id="lt">Draw your pattern</div><div id="pad"><svg id="ln"><polyline id="pl" fill="none" stroke="#55d6c8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div id="lm" class="small">&nbsp;</div><button class="btn hide" id="lc" onclick="hideLock()">Cancel</button></div>
 <div class="top"><button class="ib" onclick="tg('apps')">☰</button><button class="ib" onclick="tg('set')">⚙</button></div>
 <div class="hero"><h1>Build your ideas</h1><div class="small" style="margin-top:8px">Describe a new app, or pick an existing app to change it</div></div>
 <div class="box">
@@ -41,7 +47,9 @@ h3{margin:0 0 8px;color:#55d6c8}input.t{width:100%;background:#0e1013;border:1px
 <input class="t" id="newname" placeholder="Name, e.g. Friend AI">
 <button class="btn" onclick="addApp()">Add app</button></div>
 <div class="card hide" id="set"><h3>Settings</h3><div class="small">Saved only in this phone's browser.</div>
-<div id="keys"></div><button class="btn" onclick="saveKeys()">Save</button></div>
+<div id="keys"></div><button class="btn" onclick="saveKeys()">Save</button>
+<h3 style="margin-top:20px">Pattern lock</h3><div class="small" style="margin-bottom:8px">Asks for your pattern every time the site opens.</div>
+<button class="btn" onclick="setPat()">Set / change pattern</button> <button class="btn" style="background:#2a2e35;color:#e8eaed" onclick="rmPat()">Remove</button></div>
 <script>
 const $=id=>document.getElementById(id);
 const tg=id=>$(id).classList.toggle('hide');
@@ -54,6 +62,36 @@ const P=[
 {id:'mistral',n:'Mistral key',u:'https://api.mistral.ai/v1',m:'mistral-small-latest'},
 {id:'gemini',n:'Gemini key',u:'https://generativelanguage.googleapis.com/v1beta/openai',m:'gemini-2.0-flash'}];
 let imgs=[],busy=false;
+/* ---------- pattern lock ---------- */
+let seq=[],down=false,lockCb=null,fails=0,until=0;
+const pad=$('pad');
+for(let i=0;i<9;i++){const d=document.createElement('div');d.className='dot';d.dataset.i=i;d.style.left=(i%3)*112+'px';d.style.top=Math.floor(i/3)*112+'px';pad.appendChild(d)}
+const ctr=i=>[(i%3)*112+28,Math.floor(i/3)*112+28];
+function draw(){$('pl').setAttribute('points',seq.map(i=>ctr(i).join(',')).join(' '));pad.querySelectorAll('.dot').forEach(d=>d.classList.toggle('on',seq.includes(+d.dataset.i)))}
+function resetPad(){seq=[];draw()}
+const lmsg=t=>$('lm').textContent=t;
+function hit(e){const r=pad.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+for(let i=0;i<9;i++){const[cx,cy]=ctr(i);if(Math.hypot(x-cx,y-cy)<40&&!seq.includes(i)){seq.push(i);draw()}}}
+pad.addEventListener('pointerdown',e=>{if(!lockCb)return;down=true;resetPad();lmsg('\u00a0');hit(e)});
+pad.addEventListener('pointermove',e=>{if(down)hit(e)});
+window.addEventListener('pointerup',async()=>{if(!down)return;down=false;
+if(seq.length<4){lmsg('Connect at least 4 dots');setTimeout(resetPad,600);return}
+const s=seq.join('');await lockCb(s)});
+async function hsh(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('jaoa-lock-'+s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function askPattern(title,cb,cancel){$('lt').textContent=title;lockCb=cb;$('lc').classList.toggle('hide',!cancel);$('lock').classList.remove('hide');lmsg('\u00a0');resetPad()}
+function hideLock(){lockCb=null;$('lock').classList.add('hide');resetPad()}
+function setPat(){let first='';askPattern('Draw new pattern',async s=>{
+if(!first){first=s;$('lt').textContent='Draw again to confirm';lmsg('\u00a0');resetPad();return}
+if(s!=first){first='';$('lt').textContent='Draw new pattern';lmsg('Did not match, start again');setTimeout(resetPad,700);return}
+localStorage.setItem('plock',await hsh(s));hideLock();alert('Pattern saved')},true)}
+function rmPat(){if(!L('plock'))return alert('No pattern is set');
+askPattern('Draw current pattern',async s=>{if(await hsh(s)==L('plock')){localStorage.removeItem('plock');hideLock();alert('Pattern lock removed')}else{lmsg('Wrong pattern');setTimeout(resetPad,700)}},true)}
+function startLock(){if(!L('plock'))return;
+askPattern('Draw pattern to open',async s=>{
+if(Date.now()<until){lmsg('Too many tries. Wait '+Math.ceil((until-Date.now())/1000)+'s');setTimeout(resetPad,700);return}
+if(await hsh(s)==L('plock')){fails=0;hideLock()}
+else{fails++;if(fails>=5){until=Date.now()+30000;fails=0;lmsg('Too many tries. Wait 30s')}else lmsg('Wrong pattern');setTimeout(resetPad,700)}},false)}
+/* ---------- app builder ---------- */
 function log(s){const l=$('log');l.textContent+='\n'+s;l.scrollTop=l.scrollHeight}
 function renderKeys(){$('keys').innerHTML='<div class="small">GitHub token (classic: repo + workflow)</div><input class="t" type="password" id="k_gh" value="'+L('gh')+'">'+P.map(p=>'<div class="small">'+p.n+'</div><input class="t" type="password" id="k_'+p.id+'" value="'+L('k_'+p.id)+'">').join('')}
 function saveKeys(){localStorage.setItem('gh',$('k_gh').value.trim());P.forEach(p=>localStorage.setItem('k_'+p.id,$('k_'+p.id).value.trim()));alert('Saved')}
@@ -93,6 +131,55 @@ root:'plugins{\n id("com.android.application") version "8.5.2" apply false\n id(
 props:'org.gradle.jvmargs=-Xmx2g\nandroid.useAndroidX=true\nkotlin.code.style=official\n',
 app:pkg=>'plugins{\n id("com.android.application")\n id("org.jetbrains.kotlin.android")\n id("org.jetbrains.kotlin.plugin.compose")\n}\nandroid{\n namespace="'+pkg+'"\n compileSdk=34\n defaultConfig{applicationId="'+pkg+'";minSdk=26;targetSdk=34;versionCode=1;versionName="1.0"}\n compileOptions{sourceCompatibility=JavaVersion.VERSION_17;targetCompatibility=JavaVersion.VERSION_17}\n kotlinOptions{jvmTarget="17"}\n buildFeatures{compose=true}\n}\ndependencies{\n implementation(platform("androidx.compose:compose-bom:2024.09.00"))\n implementation("androidx.compose.material3:material3")\n implementation("androidx.compose.ui:ui")\n implementation("androidx.compose.foundation:foundation")\n implementation("androidx.compose.material:material-icons-extended")\n implementation("androidx.activity:activity-compose:1.9.2")\n implementation("androidx.core:core-ktx:1.13.1")\n}\n',
 manifest:t=>'<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n <uses-permission android:name="android.permission.INTERNET"/>\n <application android:label="'+t+'" android:theme="@style/Theme.App">\n  <activity android:name=".MainActivity" android:exported="true">\n   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>\n  </activity>\n </application>\n</manifest>\n',
+theme:'<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar"/></resources>\n',
+wf:'name: Build\non:\n push:\n  branches: [main]\n workflow_dispatch:\npermissions:\n contents: write\nconcurrency:\n group: build\n cancel-in-progress: true\njobs:\n build:\n  runs-on: ubuntu-latest\n  steps:\n   - uses: actions/checkout@v4\n   - uses: actions/setup-java@v4\n     with: {distribution: temurin, java-version: 17}\n   - uses: gradle/actions/setup-gradle@v4\n     with: {gradle-version: "8.9"}\n   - run: gradle assembleDebug --no-daemon\n   - uses: softprops/action-gh-release@v2\n     with:\n      tag_name: latest\n      name: Latest build\n      files: app/build/outputs/apk/debug/app-debug.apk\n'};
+async function run(){if(busy)return;const want=$('prompt').value.trim();if(!want)return;
+if(!L('gh'))return alert('Add your GitHub token in Settings first');
+busy=true;$('send').disabled=true;$('result').innerHTML='';$('log').textContent='Starting...';
+try{const repo=$('target').value;const t0=Date.now();
+const target=repo?await editApp(repo,want):await newApp(want);
+log('Pushed. Waiting for GitHub to build the APK...');await watch(target,t0)}
+catch(e){log('ERROR: '+e.message)}
+busy=false;$('send').disabled=false}
+async function newApp(want){
+const plan=json(await ai('You are an Android architect. Reply with JSON only.','Plan a small Kotlin + Jetpack Compose (Material3) Android app for: '+want+'\nReturn {"name":"short-lowercase-repo-name","title":"App Title","files":["MainActivity.kt","OtherFile.kt"]}. Max 6 Kotlin files, MainActivity.kt required. No extra libraries.',true));
+const name=(plan.name||'myapp').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,30)||'myapp';
+const pkg='com.example.'+(name.replace(/-/g,'')||'myapp').replace(/^(\d)/,'a$1');
+const me=await (await gh('/user')).json();const repo=me.login+'/'+name;
+log('Plan: '+name+' ('+plan.files.length+' Kotlin files)');
+let r=await gh('/user/repos',{method:'POST',soft:true,body:JSON.stringify({name,auto_init:true,private:false})});
+if(!r.ok)log('Repo may already exist, continuing');
+await new Promise(s=>setTimeout(s,2500));
+const base=[['settings.gradle.kts',T.settings],['build.gradle.kts',T.root],['gradle.properties',T.props],['app/build.gradle.kts',T.app(pkg)],
+['app/src/main/AndroidManifest.xml',T.manifest(plan.title||name)],['app/src/main/res/values/themes.xml',T.theme],['.github/workflows/build.yml',T.wf]];
+for(const[p,c]of base){log('File: '+p);await put(repo,p,c,'App Builder: '+p)}
+const dir='app/src/main/java/'+pkg.replace(/\./g,'/')+'/';const done=[];
+const sys='You write Kotlin for Android with Jetpack Compose Material3. package '+pkg+'. Output ONLY the complete file content, no explanation. Use only Android, Kotlin, Compose Material3 and material-icons-extended. It must compile.';
+for(let i=0;i<plan.files.length;i++){const f=plan.files[i].split('/').pop();log('File '+(i+1)+' / '+plan.files.length+': '+dir+f);
+const code=await gen(sys,'App idea: '+want+'\nAll files: '+plan.files.join(', ')+'\nAlready written: '+(done.map(d=>d.f+':\n'+d.c.slice(0,1200)).join('\n---\n')||'none')+'\nNow write the full file '+f+'.',i==0);
+done.push({f,c:code});await put(repo,dir+f,code,'App Builder: '+f)}
+const a=apps();if(!a.find(x=>x.repo==repo)){a.push({repo,name:plan.title||name});saveApps(a)}
+return repo}
+async function editApp(repo,want){log('Reading '+repo+'...');
+const info=await (await gh('/repos/'+repo)).json();const br=info.default_branch;
+const tree=(await (await gh('/repos/'+repo+'/git/trees/'+br+'?recursive=1')).json()).tree.filter(x=>x.type=='blob'&&/\.(kt|xml|kts|gradle|yml|java|json)$/.test(x.path)&&!x.path.includes('/build/'));
+const paths=tree.map(x=>x.path);
+const plan=json(await ai('You modify an existing Android project. Reply with JSON only.','Project files:\n'+paths.join('\n')+'\n\nChange requested: '+want+'\nReturn {"files":["path/to/file"]} with the files to change or create (max 6). Use existing paths exactly for edits.',true));
+log('Will change: '+plan.files.join(', '));
+for(let i=0;i<plan.files.length;i++){const p=plan.files[i];log('File '+(i+1)+' / '+plan.files.length+': '+p);
+let cur='';if(paths.includes(p)){const g=await gh('/repos/'+repo+'/contents/'+p+'?ref='+br,{headers:{Accept:'application/vnd.github.raw+json'}});cur=await g.text()}
+const code=await gen('You edit Android Kotlin projects. Output ONLY the complete updated file content, nothing else. Keep everything that already works. It must compile.','Change requested: '+want+'\nFile: '+p+'\n'+(cur?'Current content:\n'+cur:'This is a NEW file.')+'\nWrite the full file.',i==0);
+await put(repo,p,code,'App Builder: '+want.slice(0,50))}
+return repo}
+async function watch(repo,t0){await new Promise(s=>setTimeout(s,10000));
+for(let i=0;i<90;i++){const j=await (await gh('/repos/'+repo+'/actions/runs?per_page=1')).json();const r=j.workflow_runs&&j.workflow_runs[0];
+if(r&&new Date(r.created_at).getTime()>t0-20000){log('Build: '+r.status+(r.conclusion?' / '+r.conclusion:''));
+if(r.status=='completed'){if(r.conclusion=='success'){const rel=await (await gh('/repos/'+repo+'/releases/tags/latest')).json();const u=rel.assets&&rel.assets[0]&&rel.assets[0].browser_download_url;
+$('result').innerHTML=u?'<a class="btn" href="'+u+'">Install APK</a>':'<a class="btn" href="https://github.com/'+repo+'/releases/tag/latest">Open release</a>';log('Done!')}
+else{$('result').innerHTML='<a class="btn" target="_blank" href="'+r.html_url+'">See build error</a>';log('Build failed. Open the error link.')}return}}
+await new Promise(s=>setTimeout(s,10000))}
+log('Still building. Check GitHub Actions.')}
+renderKeys(manifest:t=>'<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n <uses-permission android:name="android.permission.INTERNET"/>\n <application android:label="'+t+'" android:theme="@style/Theme.App">\n  <activity android:name=".MainActivity" android:exported="true">\n   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>\n  </activity>\n </application>\n</manifest>\n',
 theme:'<?xml version="1.0" encoding="utf-8"?>\n<resources><style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar"/></resources>\n',
 wf:'name: Build\non:\n push:\n  branches: [main]\n workflow_dispatch:\npermissions:\n contents: write\nconcurrency:\n group: build\n cancel-in-progress: true\njobs:\n build:\n  runs-on: ubuntu-latest\n  steps:\n   - uses: actions/checkout@v4\n   - uses: actions/setup-java@v4\n     with: {distribution: temurin, java-version: 17}\n   - uses: gradle/actions/setup-gradle@v4\n     with: {gradle-version: "8.9"}\n   - run: gradle assembleDebug --no-daemon\n   - uses: softprops/action-gh-release@v2\n     with:\n      tag_name: latest\n      name: Latest build\n      files: app/build/outputs/apk/debug/app-debug.apk\n'};
 async function run(){if(busy)return;const want=$('prompt').value.trim();if(!want)return;
